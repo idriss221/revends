@@ -5214,3 +5214,37 @@ depuis `/admin/abonnements` après vérification dans le portail Wave ; la sousc
 (champ réintroduit pour Wave, activation sur retour navigateur) n'est autorisée.
 **Hors V9.1, décision utilisateur à venir** : obtenir les clés Wave, enregistrer
 `https://revends.vercel.app/api/webhooks/wave`, faire un paiement test, puis `WAVE_ENABLED=true`.
+
+## 27 novembre 2026 — Suppression du compte `cissemamy21@gmail.com` (production)
+
+**Demande** : supprimer le compte afin que l'utilisatrice doive recréer un compte pour se connecter.
+
+**Constat en lecture seule** : compte `id=18`, `Khoudia Cisse`, téléphone `+221777059828`,
+créé le 27/10/2026. Aucune route/service de suppression de compte n'existe dans l'application :
+la réinscription avec la même adresse n'est bloquée que par `UNIQUE(email)`, donc une suppression
+physique de la ligne est nécessaire. Dépendances : 5 produits (`15, 19, 20, 37, 38`, tous
+`REJECTED` ou supprimés en soft-delete, **0 commande**), 1 abonnement boutique `ACTIVE`
+(`seller_subscriptions.id=3`), 1 profil boutique, 1 listing vitrine, 15 images et 1 produit
+auto-approuvé. Toutes les FK de ces dépendances sont en `ON DELETE CASCADE` ; aucun article
+public ni vente n'est impacté. Risque accepté : l'abonnement et le profil boutique disparaissent
+avec le compte, ce qui est cohérent avec un compte neuf.
+
+**Sauvegarde** : `revends-prod-20261127T123355Z-predelete-user18.backup` dans
+`~/.revends-secrets/backups/` (172 Ko, 375 objets, 37 tables avec données), vérifié avant toute
+écriture.
+
+**Opération** : une seule transaction, garde-fou `id=18 AND lower(email)='cissemamy21@gmail.com'`,
+vérifications avant `COMMIT` (`produits=0, user=0, email=0`) ; `DELETE 5` produits puis `DELETE 1`
+utilisateur, `COMMIT`. Aucune colonne de statut ni migration ajoutée.
+
+**Vérification post-opération** : comptes `62 → 61` ; e-mail présent `0` ; téléphone présent `0` ;
+produits orphelins `0` ; abonnement orphelin `0`. La réinscription avec la même adresse est
+possible. Aucune session Redis liée à l'e-mail ; une éventuelle session restante devient `401`
+car `auth.ts` recharge le compte par `findById` avant de conserver la session.
+
+### Verdict DoD — suppression compte
+Exigence ✅ (compte supprimé, réinscription possible) · Backup ✅ (avant écriture) · Garde-fou ✅
+(identité vérifiée en transaction) · Vérifications ✅ (5 requêtes post-`COMMIT`) · Sécurité ✅
+(aucun secret affiché ni commité) · Documentation ✅ (présente section) · Risque ✅ (accepté et
+consigné).
+**VERDICT : TERMINÉ — compte supprimé en production, e-mail et téléphone libérés.**
